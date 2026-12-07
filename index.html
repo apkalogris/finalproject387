@@ -196,11 +196,11 @@
 
             // --- Permanent Population Density Layer ---
             function getColor(value) {
-                return value > 12500 ? '#08519c':
-                       value > 8000  ? '#3182bd':
-                       value > 6000  ? '#6baed6':
-                       value > 2000  ? '#bdd7e7':
-                                     '#eff3ff';
+                return value > 20000 ? '#006d2c':
+                       value > 12500  ? '#2ca25f':
+                       value > 8000  ? '#66c2a4':
+                       value > 2000  ? '#b2e2e2':
+                                     '#edf8fb';
             }
 
             function getPopDensityValue(props) {
@@ -279,11 +279,12 @@
             }
 
             function getTornadoColor(ef) {
-                return ef >= 4 ? '#67000d':
-                       ef === 3 ? '#cb181d':
-                       ef === 2 ? '#ef3b2c':
-                       ef === 1 ? '#fb6a4a':
-                                  '#fcae91';
+                return ef >= 5 ? '#a80084':
+                       ef === 4 ? '#e60000':
+                       ef === 3 ? '#e69800':
+                       ef === 2 ? '#ffff00':
+                       ef === 1 ? '#55ff00':
+                                  '#00ffc5';
             }
 
             function styleTornado(feature) {
