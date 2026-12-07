@@ -23,10 +23,6 @@
            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
            crossorigin=""></script>
 
-        <!-- Local GeoJSON JS Data Files -->
-        <script type="text/javascript" src="ChicagoArea_PopDen.js"></script>
-        <script type="text/javascript" src="tornadotracks.js"></script>
-
         <style type="text/css">
             #map {
                 height: 550px;
@@ -104,7 +100,7 @@
                     </div>
                     <div class="col-lg-6">
                         <div class="p-5">
-                            <h2 class="display-4">For those about to rock...</h2>
+                            <h2 class="display-4">Methodology & Data</h2>
                             <p>Lorem ipsum dolor sit amet, consectetur adipisicing elit. Quod aliquid, mollitia odio veniam sit iste esse assumenda amet aperiam exercitationem, ea animi blanditiis recusandae! Ratione voluptatum molestiae adipisci, beatae obcaecati.</p>
                         </div>
                     </div>
@@ -120,7 +116,7 @@
                     </div>
                     <div class="col-lg-6 order-lg-1">
                         <div class="p-5">
-                            <h2 class="display-4">We salute you!</h2>
+                            <h2 class="display-4">Spatial Findings</h2>
                             <p>Lorem ipsum dolor sit amet, consectetur adipisicing elit. Quod aliquid, mollitia odio veniam sit iste esse assumenda amet aperiam exercitationem, ea animi blanditiis recusandae! Ratione voluptatum molestiae adipisci, beatae obcaecati.</p>
                         </div>
                     </div>
@@ -136,6 +132,20 @@
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"></script>
         <!-- Core theme JS-->
         <script src="js/scripts.js"></script>
+
+        <!-- Load Population Density & isolate variable before Tornado Tracks loads -->
+        <script type="text/javascript" src="ChicagoArea_PopDen (1).js"></script>
+        <script type="text/javascript">
+            var popData = (typeof ChicagoArea_PopDen !== 'undefined') ? ChicagoArea_PopDen :
+                          (typeof data !== 'undefined') ? data : null;
+        </script>
+
+        <!-- Load Tornado Tracks & isolate variable -->
+        <script type="text/javascript" src="tornadotracks.js"></script>
+        <script type="text/javascript">
+            var tornadoData = (typeof tornadotracks !== 'undefined') ? tornadotracks :
+                              (typeof data !== 'undefined' && data !== popData) ? data : null;
+        </script>
 
         <script type="text/javascript">
             var map = L.map('map', {
@@ -184,24 +194,7 @@
                 return undefined;
             }
 
-            function findTornadoGeoJson() {
-                if (typeof tornadotracks !== 'undefined' && tornadotracks) return tornadotracks;
-                if (typeof tornadoData !== 'undefined' && tornadoData) return tornadoData;
-                if (typeof tracks !== 'undefined' && tracks) return tracks;
-                var keys = Object.keys(window);
-                for (var j = 0; j < keys.length; j++) {
-                    var val = window[keys[j]];
-                    if (val && typeof val === 'object' && (val.type === 'FeatureCollection' || val.type === 'Feature')) {
-                        var firstFeat = val.features && val.features[0] && val.features[0].properties;
-                        if (firstFeat && getFieldCaseInsensitive(firstFeat, ['mag', 'ef', 'f_scale', 'wid', 'width']) !== undefined) {
-                            return val;
-                        }
-                    }
-                }
-                return null;
-            }
-
-            // --- Permanent Population Density Layer (Solid borders, no dashed white lines) ---
+            // --- Permanent Population Density Layer ---
             function getColor(value) {
                 return value > 12500 ? '#08519c':
                        value > 8000  ? '#3182bd':
@@ -243,7 +236,7 @@
                     dashArray: null,
                     fillOpacity: 0.92
                 });
-                if (!L.Browser.ie && !L.Browser.opera) {
+                if (!L.Browser.ie && !L.Browser.opera && layer.bringToFront) {
                     layer.bringToFront();
                 }
             }
@@ -268,11 +261,8 @@
                 });
             }
 
-            var popSource = (typeof data !== 'undefined') ? data :
-                            (typeof ChicagoArea_PopDen !== 'undefined') ? ChicagoArea_PopDen : null;
-
-            popDenLayer = popSource
-                ? L.geoJson(popSource, {
+            popDenLayer = popData
+                ? L.geoJson(popData, {
                     pane: 'popPane',
                     style: stylePopDen,
                     onEachFeature: onEachPopDen
@@ -358,12 +348,13 @@
                 layer.bindTooltip(tooltipHtml, { sticky: true });
             }
 
-            var tornadoSource = findTornadoGeoJson();
-            var tornadoLayer = tornadoSource ? L.geoJson(tornadoSource, {
-                pane: 'tornadoPane',
-                style: styleTornado,
-                onEachFeature: onEachTornado
-            }).addTo(map) : L.geoJson(null, { pane: 'tornadoPane' }).addTo(map);
+            var tornadoLayer = tornadoData
+                ? L.geoJson(tornadoData, {
+                    pane: 'tornadoPane',
+                    style: styleTornado,
+                    onEachFeature: onEachTornado
+                }).addTo(map)
+                : L.geoJson(null, { pane: 'tornadoPane' }).addTo(map);
 
             // --- Basemap & Tornado Overlay Control ---
             var basemaps = {
@@ -383,7 +374,7 @@
 
             legend.onAdd = function (map) {
                 var div = L.DomUtil.create('div', 'legend'),
-                    grades = [0, 2000, 6000, 12000, 25000];
+                    grades = [0, 2000, 6000, 8000, 12500];
 
                 div.innerHTML = '<b>Population Density <br> people/square mile <br></b>';
 
