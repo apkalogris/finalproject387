@@ -24,6 +24,7 @@
            crossorigin=""></script>
 
         <!-- Local GeoJSON JS Data Files -->
+        <script type="text/javascript" src="ChicagoArea_PopDen.js"></script>
         <script type="text/javascript" src="tornadotracks.js"></script>
 
         <style type="text/css">
@@ -136,8 +137,6 @@
         <!-- Core theme JS-->
         <script src="js/scripts.js"></script>
 
-        <script src="ChicagoArea_PopDen.js"></script>
-
         <script type="text/javascript">
             var map = L.map('map', {
                 center: [41.88, -87.63],
@@ -202,7 +201,7 @@
                 return null;
             }
 
-            // --- Population Density Layer (Solid borders, no dashed white lines) ---
+            // --- Permanent Population Density Layer (Solid borders, no dashed white lines) ---
             function getColor(value) {
                 return value > 12500 ? '#08519c':
                        value > 8000  ? '#3182bd':
@@ -280,7 +279,7 @@
                 }).addTo(map)
                 : L.geoJson(null, { pane: 'popPane' }).addTo(map);
 
-            // --- Tornado Tracks Layer (Solid/Straight Lines + EF/F Colors + Full Tooltips) ---
+            // --- Tornado Tracks Overlay (Solid/Straight Lines + EF/F Colors + Full Tooltips) ---
             function getEfRating(props) {
                 var raw = getFieldCaseInsensitive(props, ['mag', 'ef', 'f_scale']);
                 if (raw === undefined) return 0;
@@ -364,9 +363,9 @@
                 pane: 'tornadoPane',
                 style: styleTornado,
                 onEachFeature: onEachTornado
-            }).addTo(map) : L.geoJson(null).addTo(map);
+            }).addTo(map) : L.geoJson(null, { pane: 'tornadoPane' }).addTo(map);
 
-            // --- Basemap & Overlay Layer Control ---
+            // --- Basemap & Tornado Overlay Control ---
             var basemaps = {
                 "Light Gray Canvas": lightGray,
                 "World Terrain": terrain,
@@ -374,18 +373,17 @@
             };
 
             var overlaymaps = {
-                "Population Density": popDenLayer,
                 "Tornado Tracks": tornadoLayer
             };
 
             L.control.layers(basemaps, overlaymaps).addTo(map);
 
-            // --- Legend ---
+            // --- Permanent Legend ---
             var legend = L.control({ position: 'bottomright' });
 
             legend.onAdd = function (map) {
                 var div = L.DomUtil.create('div', 'legend'),
-                    grades = [0, 2000, 6000, 8000, 12500];
+                    grades = [0, 2000, 6000, 12000, 25000];
 
                 div.innerHTML = '<b>Population Density <br> people/square mile <br></b>';
 
@@ -399,18 +397,6 @@
             };
 
             legend.addTo(map);
-
-            map.on('overlayremove', function(eventLayer) {
-                if (eventLayer.name === 'Population Density') {
-                    map.removeControl(legend);
-                }
-            });
-
-            map.on('overlayadd', function(eventLayer) {
-                if (eventLayer.name === 'Population Density') {
-                    legend.addTo(map);
-                }
-            });
         </script>
     </body>
 </html>
