@@ -168,11 +168,32 @@
                 attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community'
             });
 
-            function findGeoJsonObject(preferredNames) {
-                for (var i = 0; i < preferredNames.length; i++) {
-                    var name = preferredNames[i];
-                    if (typeof window[name] !== 'undefined' && window[name] && window[name].type) {
-                        return window[name];
+            function getFieldCaseInsensitive(props, candidates) {
+                if (!props) return undefined;
+                for (var i = 0; i < candidates.length; i++) {
+                    if (props[candidates[i]] !== undefined && props[candidates[i]] !== null) {
+                        return props[candidates[i]];
+                    }
+                }
+                var keys = Object.keys(props);
+                var lowerCandidates = candidates.map(function(c) { return c.toLowerCase(); });
+                for (var j = 0; j < keys.length; j++) {
+                    if (lowerCandidates.indexOf(keys[j].toLowerCase()) !== -1 && props[keys[j]] !== null) {
+                        return props[keys[j]];
+                    }
+                }
+                return undefined;
+            }
+
+            function findPopGeoJson() {
+                var directCandidates = [
+                    typeof ChicagoArea_PopDen !== 'undefined' ? ChicagoArea_PopDen : null,
+                    typeof popDenData !== 'undefined' ? popDenData : null,
+                    typeof data !== 'undefined' ? data : null
+                ];
+                for (var i = 0; i < directCandidates.length; i++) {
+                    if (directCandidates[i] && directCandidates[i].type) {
+                        return directCandidates[i];
                     }
                 }
                 var keys = Object.keys(window);
@@ -180,9 +201,35 @@
                     var val = window[keys[j]];
                     if (val && typeof val === 'object' && (val.type === 'FeatureCollection' || val.type === 'Feature')) {
                         var firstFeat = val.features && val.features[0] && val.features[0].properties;
-                        var isTornado = firstFeat && ('mag' in firstFeat || 'MAG' in firstFeat || 'ef' in firstFeat || 'EF' in firstFeat || 'f_scale' in firstFeat);
-                        var wantTornado = preferredNames.indexOf('tornadotracks') !== -1;
-                        if (wantTornado === Boolean(isTornado)) {
+                        var looksLikeTornado = firstFeat && getFieldCaseInsensitive(firstFeat, ['mag', 'ef', 'f_scale', 'wid', 'width']) !== undefined;
+                        if (!looksLikeTornado) {
+                            console.log('Loaded population GeoJSON from global variable:', keys[j]);
+                            return val;
+                        }
+                    }
+                }
+                console.warn('Could not locate GeoJSON object in ChicagoArea_PopDen.js');
+                return null;
+            }
+
+            function findTornadoGeoJson() {
+                var directCandidates = [
+                    typeof tornadotracks !== 'undefined' ? tornadotracks : null,
+                    typeof tornadoData !== 'undefined' ? tornadoData : null,
+                    typeof tracks !== 'undefined' ? tracks : null
+                ];
+                for (var i = 0; i < directCandidates.length; i++) {
+                    if (directCandidates[i] && directCandidates[i].type) {
+                        return directCandidates[i];
+                    }
+                }
+                var keys = Object.keys(window);
+                for (var j = 0; j < keys.length; j++) {
+                    var val = window[keys[j]];
+                    if (val && typeof val === 'object' && (val.type === 'FeatureCollection' || val.type === 'Feature')) {
+                        var firstFeat = val.features && val.features[0] && val.features[0].properties;
+                        var looksLikeTornado = firstFeat && getFieldCaseInsensitive(firstFeat, ['mag', 'ef', 'f_scale', 'wid', 'width']) !== undefined;
+                        if (looksLikeTornado) {
                             return val;
                         }
                     }
@@ -200,8 +247,14 @@
             }
 
             function getPopDensityValue(props) {
-                if (!props) return 0;
-                var raw = props.Population_Density_2020_Tract ?? props.PopDen ?? props.pop_den ?? 0;
+                var raw = getFieldCaseInsensitive(props, [
+                    'Population_Density_2020_Tract',
+                    'PopDen',
+                    'pop_den',
+                    'POP_DEN',
+                    'popden',
+                    'density'
+                ]);
                 var num = Number(raw);
                 return Number.isFinite(num) ? num : 0;
             }
@@ -241,24 +294,26 @@
 
             function onEachPopDen(feature, layer) {
                 var den = getPopDensityValue(feature.properties);
-                layer.bindTooltip('Pop Density: ' + den.toLocaleString() + ' / sq mi', { sticky: true });
+                var tractName = getFieldCaseInsensitive(feature.properties, ['NAME', 'Name', 'NAMELSAD', 'GEOID', 'GEOID20']);
+                var title = tractName ? '<b>' + tractName + '</b><br>' : '';
+                layer.bindTooltip(title + 'Pop Density: ' + den.toLocaleString() + ' / sq mi', { sticky: true });
                 layer.on({
                     mouseover: highlightPopDen,
                     mouseout: resetPopDenHighlight
                 });
             }
 
-            var popSource = findGeoJsonObject(['ChicagoArea_PopDen', 'popDenData', 'data']);
-            popDenLayer = L.geoJson(popSource, {
+            var popSource = findPopGeoJson();
+            popDenLayer = popSource ? L.geoJson(popSource, {
                 pane: 'popPane',
                 style: stylePopDen,
                 onEachFeature: onEachPopDen
-            }).addTo(map);
+            }).addTo(map) : L.geoJson(null).addTo(map);
 
             // --- Tornado Tracks Layer (Solid/Straight Lines + EF/F Colors) ---
             function getEfRating(props) {
-                if (!props) return 0;
-                var raw = props.mag ?? props.MAG ?? props.ef ?? props.EF ?? props.f_scale ?? props.F_SCALE ?? 0;
+                var raw = getFieldCaseInsensitive(props, ['mag', 'ef', 'f_scale']);
+                if (raw === undefined) return 0;
                 var cleaned = String(raw).replace(/[^0-9.-]/g, '');
                 var num = Number(cleaned);
                 return Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
@@ -288,21 +343,39 @@
                 };
             }
 
+            function formatMetric(val, unitSuffix) {
+                if (val === undefined || val === null || val === '') return 'N/A';
+                var num = Number(val);
+                if (Number.isFinite(num)) {
+                    return num.toLocaleString() + (unitSuffix || '');
+                }
+                return String(val);
+            }
+
             function onEachTornado(feature, layer) {
                 var props = feature.properties || {};
                 var ef = getEfRating(props);
-                var yr = props.yr ?? props.YR ?? props.year ?? '';
-                var dt = props.date ?? props.DATE ?? '';
-                var label = 'EF/F' + ef + (yr ? ' (' + yr + ')' : '') + (dt ? ' — ' + dt : '');
-                layer.bindTooltip(label, { sticky: true });
+                var yr = getFieldCaseInsensitive(props, ['yr', 'year']);
+                var dt = getFieldCaseInsensitive(props, ['date', 'ym', 'mo']);
+                var inj = getFieldCaseInsensitive(props, ['inj', 'injuries', 'INJ']);
+                var deaths = getFieldCaseInsensitive(props, ['fat', 'deaths', 'fatalities', 'FAT', 'DEATHS', 'FATALITIES']);
+                var width = getFieldCaseInsensitive(props, ['wid', 'width', 'WID', 'WIDTH']);
+
+                var header = '<b>EF/F' + ef + '</b>' + (yr ? ' (' + yr + ')' : '') + (dt ? ' &mdash; ' + dt : '');
+                var details =
+                    '<br>Injuries: ' + formatMetric(inj) +
+                    '<br>Deaths / Fatalities: ' + formatMetric(deaths) +
+                    '<br>Width: ' + formatMetric(width, ' yds');
+
+                layer.bindTooltip(header + details, { sticky: true });
             }
 
-            var tornadoSource = findGeoJsonObject(['tornadotracks', 'tornadoData', 'tracks']);
-            var tornadoLayer = L.geoJson(tornadoSource, {
+            var tornadoSource = findTornadoGeoJson();
+            var tornadoLayer = tornadoSource ? L.geoJson(tornadoSource, {
                 pane: 'tornadoPane',
                 style: styleTornado,
                 onEachFeature: onEachTornado
-            }).addTo(map);
+            }).addTo(map) : L.geoJson(null).addTo(map);
 
             var basemaps = {
                 "World Terrain": terrain,
@@ -341,9 +414,7 @@
 
                 return div;
             };
-
             legend.addTo(map);
-
             map.on('overlayremove', function(eventLayer) {
                 if (eventLayer.name === 'Population Density') {
                     map.removeControl(legend);
