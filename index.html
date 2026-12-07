@@ -15,7 +15,7 @@
         <!-- Core theme CSS (includes Bootstrap)-->
         <link href="css/styles.css" rel="stylesheet" />
 
-        <!-- Leaflet CSS & JS (from Index 16) -->
+        <!-- Leaflet CSS & JS -->
         <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
            integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
            crossorigin=""/>
@@ -38,11 +38,12 @@
             .legend {
                 padding: 6px 8px;
                 line-height: 18px;
-                background: rgba(255,255,255,0.9);
+                background: rgba(255,255,255,0.92);
                 box-shadow: 0 0 15px rgba(0,0,0,0.2);
                 border-radius: 5px;
                 color: #333;
                 text-align: left;
+                margin-bottom: 8px;
             }
 
             .legend i {
@@ -50,7 +51,14 @@
                 height: 18px;
                 float: left;
                 margin-right: 8px;
-                opacity: 0.7;
+                opacity: 0.85;
+            }
+
+            .legend .line-swatch {
+                width: 18px;
+                height: 4px;
+                margin-top: 7px;
+                opacity: 1;
             }
         </style>
     </head>
@@ -137,12 +145,18 @@
         <!-- Core theme JS-->
         <script src="js/scripts.js"></script>
 
-        <!-- Leaflet Map Script (based on Index 16) -->
         <script type="text/javascript">
             var map = L.map('map', {
                 center: [41.81, -87.71],
                 zoom: 10
             });
+
+            // Custom panes keep population density and tornado tracks cleanly separated
+            map.createPane('popPane');
+            map.getPane('popPane').style.zIndex = 410;
+
+            map.createPane('tornadoPane');
+            map.getPane('tornadoPane').style.zIndex = 420;
 
             var terrain = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
                 attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom',
@@ -154,6 +168,29 @@
                 attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community'
             });
 
+            function findGeoJsonObject(preferredNames) {
+                for (var i = 0; i < preferredNames.length; i++) {
+                    var name = preferredNames[i];
+                    if (typeof window[name] !== 'undefined' && window[name] && window[name].type) {
+                        return window[name];
+                    }
+                }
+                var keys = Object.keys(window);
+                for (var j = 0; j < keys.length; j++) {
+                    var val = window[keys[j]];
+                    if (val && typeof val === 'object' && (val.type === 'FeatureCollection' || val.type === 'Feature')) {
+                        var firstFeat = val.features && val.features[0] && val.features[0].properties;
+                        var isTornado = firstFeat && ('mag' in firstFeat || 'MAG' in firstFeat || 'ef' in firstFeat || 'EF' in firstFeat || 'f_scale' in firstFeat);
+                        var wantTornado = preferredNames.indexOf('tornadotracks') !== -1;
+                        if (wantTornado === Boolean(isTornado)) {
+                            return val;
+                        }
+                    }
+                }
+                return null;
+            }
+
+            // --- Population Density Layer ---
             function getColor(value) {
                 return value > 12500 ? '#08519c':
                        value > 8000  ? '#3182bd':
@@ -164,20 +201,18 @@
 
             function getPopDensityValue(props) {
                 if (!props) return 0;
-                return Number(
-                    props.Population_Density_2020_Tract ??
-                    props.PopDen ??
-                    props.pop_den ??
-                    0
-                );
+                var raw = props.Population_Density_2020_Tract ?? props.PopDen ?? props.pop_den ?? 0;
+                var num = Number(raw);
+                return Number.isFinite(num) ? num : 0;
             }
 
             function stylePopDen(feature) {
                 return {
+                    pane: 'popPane',
                     fillColor: getColor(getPopDensityValue(feature.properties)),
-                    weight: 2,
+                    weight: 1.5,
                     opacity: 1,
-                    color: 'white',
+                    color: '#ffffff',
                     dashArray: '5, 5',
                     fillOpacity: 0.85
                 };
@@ -188,10 +223,10 @@
             function highlightPopDen(e) {
                 var layer = e.target;
                 layer.setStyle({
-                    weight: 4,
-                    color: '#333',
-                    dashArray: '',
-                    fillOpacity: 0.95
+                    weight: 3,
+                    color: '#222222',
+                    dashArray: null,
+                    fillOpacity: 0.92
                 });
                 if (!L.Browser.ie && !L.Browser.opera) {
                     layer.bringToFront();
@@ -213,34 +248,43 @@
                 });
             }
 
-            // Supports either `popDenData` or `data` inside ChicagoArea_PopDen.js
-            var popSource = (typeof popDenData !== 'undefined') ? popDenData :
-                            (typeof data !== 'undefined') ? data : null;
-
-            popDenLayer = popSource ? L.geoJson(popSource, {
+            var popSource = findGeoJsonObject(['ChicagoArea_PopDen', 'popDenData', 'data']);
+            popDenLayer = L.geoJson(popSource, {
+                pane: 'popPane',
                 style: stylePopDen,
                 onEachFeature: onEachPopDen
-            }).addTo(map) : L.geoJson(null).addTo(map);
+            }).addTo(map);
 
-            function getTornadoColor(mag) {
-                var ef = Number(mag);
-                return ef >= 4 ? '#800026':
-                       ef === 3 ? '#e31a1c':
-                       ef === 2 ? '#fc4e2a':
-                       ef === 1 ? '#fd8d3c':
-                                  '#feb24c';
-            }
-
+            // --- Tornado Tracks Layer (Solid/Straight Lines + EF/F Colors) ---
             function getEfRating(props) {
                 if (!props) return 0;
-                return Number(props.mag ?? props.MAG ?? props.ef ?? props.EF ?? 0);
+                var raw = props.mag ?? props.MAG ?? props.ef ?? props.EF ?? props.f_scale ?? props.F_SCALE ?? 0;
+                var cleaned = String(raw).replace(/[^0-9.-]/g, '');
+                var num = Number(cleaned);
+                return Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
+            }
+
+            function getTornadoColor(ef) {
+                return ef >= 4 ? '#67000d':
+                       ef === 3 ? '#cb181d':
+                       ef === 2 ? '#ef3b2c':
+                       ef === 1 ? '#fb6a4a':
+                                  '#fcae91';
             }
 
             function styleTornado(feature) {
+                var ef = getEfRating(feature.properties);
+                var strokeColor = getTornadoColor(ef);
                 return {
-                    color: getTornadoColor(getEfRating(feature.properties)),
-                    weight: 3.5,
-                    opacity: 0.95
+                    pane: 'tornadoPane',
+                    color: strokeColor,
+                    fillColor: strokeColor,
+                    weight: 4,
+                    opacity: 1,
+                    fillOpacity: 0.65,
+                    dashArray: null,
+                    lineCap: 'round',
+                    lineJoin: 'round'
                 };
             }
 
@@ -253,15 +297,12 @@
                 layer.bindTooltip(label, { sticky: true });
             }
 
-            // Supports `tornadoData`, `tornadotracks`, or `tracks` inside tornadotracks.js
-            var tornadoSource = (typeof tornadoData !== 'undefined') ? tornadoData :
-                                (typeof tornadotracks !== 'undefined') ? tornadotracks :
-                                (typeof tracks !== 'undefined') ? tracks : null;
-
-            var tornadoLayer = tornadoSource ? L.geoJson(tornadoSource, {
+            var tornadoSource = findGeoJsonObject(['tornadotracks', 'tornadoData', 'tracks']);
+            var tornadoLayer = L.geoJson(tornadoSource, {
+                pane: 'tornadoPane',
                 style: styleTornado,
                 onEachFeature: onEachTornado
-            }).addTo(map) : L.geoJson(null).addTo(map);
+            }).addTo(map);
 
             var basemaps = {
                 "World Terrain": terrain,
@@ -273,20 +314,29 @@
                 "Tornado Tracks": tornadoLayer
             };
 
-            L.control.layers(basemaps, overlaymaps).addTo(map);
+            L.control.layers(basemaps, overlaymaps, { collapsed: false }).addTo(map);
 
-            var legend = L.control({position: 'bottomright'});
+            // --- Legend ---
+            var legend = L.control({ position: 'bottomright' });
 
             legend.onAdd = function (map) {
                 var div = L.DomUtil.create('div', 'legend'),
-                    grades = [0, 2000, 6000, 8000, 12500];
+                    grades = [0, 2000, 6000, 8000, 12500],
+                    efLevels = [0, 1, 2, 3, 4];
 
-                div.innerHTML = '<b>Population Density <br> people/square mile <br></b>';
-
+                div.innerHTML = '<b>Population Density (people/sq mi)</b><br>';
                 for (var i = 0; i < grades.length; i++) {
                     div.innerHTML +=
-                    '<i style="background:' + getColor(grades[i] + 1) + '"></i>' +
-                    grades[i] + (grades[i + 1] ? '&ndash;' + grades[i + 1] + '<br>' : '+');
+                        '<i style="background:' + getColor(grades[i] + 1) + '"></i>' +
+                        grades[i] + (grades[i + 1] ? '&ndash;' + grades[i + 1] + '<br>' : '+');
+                }
+
+                div.innerHTML += '<hr style="margin:6px 0;"><b>Tornado Rating (EF/F)</b><br>';
+                for (var j = 0; j < efLevels.length; j++) {
+                    var efVal = efLevels[j];
+                    div.innerHTML +=
+                        '<i class="line-swatch" style="background:' + getTornadoColor(efVal) + '"></i>' +
+                        (efVal === 4 ? 'EF4–EF5+' : 'EF/F' + efVal) + '<br>';
                 }
 
                 return div;
@@ -294,14 +344,14 @@
 
             legend.addTo(map);
 
-            map.on('overlayremove', function(eventLayer){
-                if (eventLayer.name === 'Population Density'){
+            map.on('overlayremove', function(eventLayer) {
+                if (eventLayer.name === 'Population Density') {
                     map.removeControl(legend);
                 }
             });
 
-            map.on('overlayadd', function(eventLayer){
-                if (eventLayer.name === 'Population Density'){
+            map.on('overlayadd', function(eventLayer) {
+                if (eventLayer.name === 'Population Density') {
                     legend.addTo(map);
                 }
             });
