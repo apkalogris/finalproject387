@@ -46,7 +46,14 @@
                 height: 18px;
                 float: left;
                 margin-right: 8px;
-                opacity: 0.75;
+                opacity: 0.85;
+            }
+
+            .legend .line-swatch {
+                width: 18px;
+                height: 4px;
+                margin-top: 7px;
+                opacity: 1;
             }
         </style>
     </head>
@@ -317,7 +324,7 @@
                 }).addTo(map)
                 : L.geoJson(null, { pane: 'popPane' }).addTo(map);
 
-            // --- Tornado Tracks Overlay (Solid/Straight Lines + EF/F Colors + Full Tooltips) ---
+            // --- Tornado Tracks Overlay (Solid/Straight Lines + EF/F Colors + Tooltips without Damage Cost) ---
             function getEfRating(props) {
                 var raw = getFieldCaseInsensitive(props, ['mag', 'ef', 'f_scale']);
                 if (raw === undefined) return 0;
@@ -360,15 +367,6 @@
                 return String(val);
             }
 
-            function formatDamageCost(val) {
-                if (val === undefined || val === null || val === '') return 'N/A';
-                var num = Number(String(val).replace(/[^0-9.-]/g, ''));
-                if (Number.isFinite(num)) {
-                    return '$' + num.toLocaleString();
-                }
-                return String(val);
-            }
-
             function onEachTornado(feature, layer) {
                 var props = feature.properties || {};
                 var ef = getEfRating(props);
@@ -378,7 +376,6 @@
                 var inj = getFieldCaseInsensitive(props, ['inj', 'injuries', 'INJ']);
                 var deaths = getFieldCaseInsensitive(props, ['fat', 'deaths', 'fatalities', 'FAT', 'DEATHS', 'FATALITIES']);
                 var width = getFieldCaseInsensitive(props, ['wid', 'width', 'WID', 'WIDTH']);
-                var damage = getFieldCaseInsensitive(props, ['loss', 'dmg', 'damage', 'propdmg', 'dmg_cost', 'cost', 'LOSS', 'DMG']);
 
                 var dateStr = dt ? String(dt) : (yr ? String(yr) : 'N/A');
                 if (yr && dateStr.indexOf(String(yr)) === -1) {
@@ -391,8 +388,7 @@
                     '<br>Start Time: ' + (startTime !== undefined && startTime !== '' ? String(startTime) : 'N/A') +
                     '<br>Injuries: ' + formatMetric(inj) +
                     '<br>Fatalities: ' + formatMetric(deaths) +
-                    '<br>Width: ' + formatMetric(width, ' yds') +
-                    '<br>Damage Cost: ' + formatDamageCost(damage);
+                    '<br>Width: ' + formatMetric(width, ' yds');
 
                 layer.bindTooltip(tooltipHtml, { sticky: true });
             }
@@ -418,12 +414,13 @@
 
             L.control.layers(basemaps, overlaymaps).addTo(map);
 
-            // --- Permanent Legend ---
+            // --- Combined Legend: Population Density + Tornado Intensity ---
             var legend = L.control({ position: 'bottomright' });
 
             legend.onAdd = function (map) {
                 var div = L.DomUtil.create('div', 'legend'),
-                    grades = [0, 2000, 8000, 12500, 20000];
+                    grades = [0, 2000, 8000, 12500, 20000],
+                    efLevels = [0, 1, 2, 3, 4, 5];
 
                 div.innerHTML = '<b>Population Density <br> people/square mile <br></b>';
 
@@ -431,6 +428,15 @@
                     div.innerHTML +=
                     '<i style="background:' + getColor(grades[i] + 1) + '"></i>' +
                     grades[i] + (grades[i + 1] ? '&ndash;' + grades[i + 1] + '<br>' : '+');
+                }
+
+                div.innerHTML += '<hr style="margin:6px 0;"><b>Tornado Intensity (EF/F)<br></b>';
+
+                for (var j = 0; j < efLevels.length; j++) {
+                    var ef = efLevels[j];
+                    div.innerHTML +=
+                    '<i class="line-swatch" style="background:' + getTornadoColor(ef) + '"></i>' +
+                    'EF/F' + ef + '<br>';
                 }
 
                 return div;
